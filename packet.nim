@@ -86,8 +86,10 @@ const
   NeededIncomingEvents = [
     "pong", "error", "auth-error", "disconnect", "kick", "rate-limit",
     "authenticated", "player-stats", "party-invited", "party-invite-confirm",
-    "hunt-team-invited", "hunt-leader-entered", "experience-gain",
-    "hunt-analyzer-update", "bestiary-progress", "coins", "instance-enter",
+    "party-update", "hunt-team-invited", "hunt-leader-entered",
+    "hunt-analyzer-session", "hunt-start-warning", "hunt-pending",
+    "player-died", "experience-gain", "hunt-analyzer-update",
+    "bestiary-progress", "coins", "instance-enter",
     "hunt-portal-entered", "daily-reward-offer"
   ]
 
