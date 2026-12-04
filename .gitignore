@@ -11,3 +11,7 @@ bot-huntera-linux-nim
 # Runtime data
 data/
 *.log
+
+tmp/
+*.tmp
+

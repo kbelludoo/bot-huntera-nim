@@ -1,0 +1,31 @@
+@MBVM:cli-master-rules:3.7.0%rules=28%clis=all%tokensave=99pct%lang=nim2.2+rust+go%mode=solo+blind_auditor%engine=mbvm-db
+^R0:mbvm_canonical!mbvm_db_engine!smart_slicing_first!immutable_binary_db_first!query[./src/mbvm slice <symbol> [depth]]!no_raw_heavy_reads_gt_50k_tokens!dual_storage
+~Storage{canonical="codebase.mbvm"!databases="*.mbvmdb"!engine="mbvm-db"!source="."!cache="page_bytecodes.db"!traceability=crc32}
+~Measurement{lines!bytes!context_reduction!semantic_complexity!bytecode_density}
+^R1:execution=solo_agent_primary!single_ai_direct_resolution!no_external_orchestrator!except[R26_ephemeral_blind_auditor]
+^R2:backup=git_push_every_change!gdrive_daily!backup_script
+^R3:modularity=max_file_loc_400!refactor_above_350_loc!cohesive_submodules!targeted_diffs_no_bloat
+^R4:tokens=subtraction_over_accumulation!single_ingestion_law!never_read_raw_catalogs_or_protobufs!query_mbvmdb_first!scripts_first!pack[cmd]!context_before_dump
+^R5:security=no_expose_secrets!maskSecret()!os_root_sandbox!govulncheck_clean!cargo_audit_clean!sanitized_payloads!no_eval!unsafe_requires_safety_comment!least_privilege
+^R6:skills=auto_search!mandatory_follow!cross_cli_compatible
+^R7:dispatch=solo_direct!immediate_execution!return_structured[status,summary,files]
+^R8:code_style=primary[nim2.2]+secondary[rust,go]!nim[mm_orc_only,val_obj_first,catchable_error,func_pure,std_memfiles,explicit_discard,nep1_2space_camel_const,no_tabs,nimpretty_check]!rust[strict_clippy_D_warnings,no_unwrap_in_prod,thiserror_or_anyhow,tokio_spawn_blocking,safety_comments]!go[slog,slices,unique,iter,err_wrap_w,consumer_interfaces,ctx_done_select]!early_return!strict_types
+^R9:git=branch_max_3_words_hyphen!commit_type(scope):summary!scopes[core,cli,engine,tests,docs]
+^R10:tests=compiler_as_truth!nim_test[nim_check_--mm:orc,testament,nim_c_-r,mbvm_bench]!rust_test[cargo_test_--all-features,cargo_clippy_--_-D_warnings]!go_test[go_test_-race_-count=1_-v]!no_time_sleep_in_tests!table_tests
+^R11:scan=mandatory_pre_commit!hook[git_global:core.hooksPath]!auto_compile[./src/mbvm build .]!auto_stage[codebase.mbvm]!no_verify_prohibited
+^R12:tdd=contract_driven!root_cause_over_symptom_patch!reproduce_test_first!feedback_loop_max_3!auto_curate
+^R13:autonomous=immediate_execution!deterministic_checkpoints!deliver_working_software
+^R14:context=mbvm_db_slicing!immutable_binary_db[codebase.mbvmdb,*.mbvmdb]!single_read_on_ingest!query_slices_only!verified_db_slices!crc32_traceability!no_unverified_assumptions
+^R15:mbvm=canonical_format!mbvm_db_query_engine!sigils_95_to_99pct_tokensave!mcp_typed_1line!browser_sqlite_page_bytecodes
+^R16:lang=code_en_us!comments_en_us!chat_pt_br!commits_en_us
+^R17:typecheck=nim_check_--mm:orc!cargo_clippy!go_compiler!ast_validation!minimal_external_dep!structs_interfaces_validated
+^R18:clean_mbvm=compact_signatures_only!no_human_comments_in_bytecode
+^R19:mbvm_spec=protocols/MBVM.md!codebase_mbvm_root!mbvm_db_cli!mcp_tools_1line_sig!page_bytecodes_db
+^R20:contracts=mbvm_only!all_tool_schemas_and_contracts_in_mbvm!no_bloated_json_schemas
+^R21:runtime_boundary=direct_tool_execution!zero_external_proxies
+^R22:context_rich=per_project!engine=mbvm-db!subgraph_slice[./src/mbvm slice <symbol> [depth]]!immutable_databases[*.mbvmdb]!zero_token_waste
+^R23:priority_ladder=1:compiler_truth>2:zero_alloc_hot_path>3:self_contained_procedural>4:token_economy
+^R24:hot_path_budget=zero_alloc_in_loops!reusable_scratch_buffers!flat_structs!0_b_op_traversal
+^R25:uno_law=self_contained_deliverables!procedural_over_bloat_assets!zero_external_dependency_bloat
+^R26:maker_checker_gate=compiler_first!trigger[core_refactor|arch|protocol|pr_milestone]!fresh_blind_auditor[diff_new_files_and_guardrails,no_chat_history,no_builder_rationalizations]!severity[CRITICAL|MAJOR|MINOR]!exit[0_CRITICAL,0_MAJOR]!binary_verdict[APPROVED|REJECTED]!re_audit_max_3!zero_agent_chatter
+^R27:three_pillar_done=applicable[1:compiler_and_tests_green+2:hot_path_perf_telemetry[mean,p99,max,0_b_op]+3:triggered_blind_auditor_approved]!scratch_isolation[tmp/]
