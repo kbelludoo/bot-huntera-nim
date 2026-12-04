@@ -1,4 +1,4 @@
-import std/[asyncdispatch, json, os, strutils]
+import std/[asyncdispatch, json, os, random, strutils]
 import types, bot, dashboard
 
 const DefaultAccountsExample = staticRead("accounts.example.json")
@@ -29,6 +29,7 @@ proc tickerLoop(bots: seq[BotInstance]) {.async.} =
     echo "[Console Ticker #", tick, "] Contas: ", bots.len, " | Kills: ", totalKills, " | Gold: ", totalGold, " | Exp: ", formatNumber(totalExp)
 
 proc main() {.async.} =
+  randomize()
   echo "================================================================================"
   echo "       ⚡ HUNTERA NATIVE NIM BOT (ARC/ORC ZERO-GC & ALTA PERFORMANCE) ⚡"
   echo "================================================================================"

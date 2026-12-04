@@ -22,6 +22,8 @@ type
     startDelayMs*: int
     reconnectAttempts*: int
     lastErrorWas429*: bool
+    loggedSync*: bool
+    sendingWs*: bool
 
 when defined(ssl):
   var sharedWsSslCtx {.threadvar.}: SslContext
@@ -133,12 +135,16 @@ proc newWebSocketWithHeaders*(
 proc closeWs(self: BotInstance) =
   self.connected = false
   self.inHunt = false
+  self.loggedSync = false
+  self.sendingWs = false
   if self.ws != nil:
     try: self.ws.close()
     except CatchableError: discard
     self.ws = nil
 
 proc sendAction*(self: BotInstance, msgType: string, payload: JsonNode): Future[bool] {.async.} =
+  while self.sendingWs and self.connected and self.ws != nil:
+    await sleepAsync(5)
   if self.ws == nil or not self.connected: return false
   let raw = encodePacket(msgType, payload)
   if raw.len == 0: return false
@@ -146,6 +152,7 @@ proc sendAction*(self: BotInstance, msgType: string, payload: JsonNode): Future[
   var s = newStringOfCap(raw.len)
   for b in raw: s.add(chr(b))
 
+  self.sendingWs = true
   try:
     await self.ws.send(s, opcode = Opcode.Binary)
     result = true
@@ -153,8 +160,102 @@ proc sendAction*(self: BotInstance, msgType: string, payload: JsonNode): Future[
     echo "[", self.config.id, "] Erro ao enviar WS (", msgType, "): ", e.msg
     self.closeWs()
     result = false
+  finally:
+    self.sendingWs = false
+
+proc recvExact(sock: AsyncSocket, n: int): Future[string] {.async.} =
+  if n == 0: return ""
+  result = newStringOfCap(n)
+  while result.len < n:
+    let chunk = await sock.recv(n - result.len)
+    if chunk.len == 0:
+      raise newException(IOError, "EOF after " & $result.len & "/" & $n & " bytes")
+    result.add(chunk)
+
+proc recvWsFrame(ws: WebSocket): Future[tuple[fin: bool, opcode: Opcode, data: string]] {.async.} =
+  if ws == nil or ws.tcpSocket == nil or ws.tcpSocket.isClosed:
+    raise newException(WebSocketClosedError, "Socket closed")
+
+  let hdr = await recvExact(ws.tcpSocket, 2)
+  let b0 = uint8(hdr[0])
+  let b1 = uint8(hdr[1])
+  let fin = (b0 and 0x80'u8) != 0
+  if (b0 and 0x70'u8) != 0:
+    raise newException(WebSocketError, "WebSocket rsv mismatch")
+  let opcode = Opcode(b0 and 0x0F'u8)
+
+  let headerLen = int(b1 and 0x7F'u8)
+  var finalLen = 0
+  if headerLen == 126:
+    let lenBytes = await recvExact(ws.tcpSocket, 2)
+    finalLen = (int(uint8(lenBytes[0])) shl 8) or int(uint8(lenBytes[1]))
+  elif headerLen == 127:
+    let lenBytes = await recvExact(ws.tcpSocket, 8)
+    var l64: uint64 = 0
+    for i in 0 ..< 8:
+      l64 = (l64 shl 8) or uint64(uint8(lenBytes[i]))
+    if l64 > 32_000_000'u64:
+      raise newException(WebSocketError, "WebSocket frame too large: " & $l64)
+    finalLen = int(l64)
+  else:
+    finalLen = headerLen
+
+  let isMasked = (b1 and 0x80'u8) != 0
+  var maskKey = ""
+  if isMasked:
+    maskKey = await recvExact(ws.tcpSocket, 4)
+
+  var payload = await recvExact(ws.tcpSocket, finalLen)
+  if isMasked and payload.len > 0:
+    for i in 0 ..< payload.len:
+      payload[i] = char(uint8(payload[i]) xor uint8(maskKey[i and 3]))
+
+  result = (fin, opcode, payload)
+
+proc recvWsBinary*(ws: WebSocket): Future[seq[byte]] {.async.} =
+  while true:
+    var frame = await recvWsFrame(ws)
+    if frame.opcode == Ping:
+      await ws.send(frame.data, Pong)
+      continue
+    if frame.opcode == Pong:
+      continue
+    if frame.opcode == Close:
+      ws.readyState = Closed
+      var code = 0
+      var reason = ""
+      if frame.data.len >= 2:
+        code = (int(uint8(frame.data[0])) shl 8) or int(uint8(frame.data[1]))
+        if frame.data.len > 2:
+          reason = frame.data[2..^1]
+      raise newException(WebSocketClosedError, "Server closed WS (code=" & $code & ", reason=" & reason & ")")
+
+    var buf = frame.data
+    var op = frame.opcode
+    while not frame.fin:
+      frame = await recvWsFrame(ws)
+      if frame.opcode == Ping:
+        await ws.send(frame.data, Pong)
+        continue
+      if frame.opcode == Pong:
+        continue
+      if frame.opcode == Close:
+        ws.readyState = Closed
+        raise newException(WebSocketClosedError, "Server closed WS mid-frame")
+      if frame.opcode != Cont:
+        raise newException(WebSocketClosedError, "Unexpected opcode mid-frame")
+      buf.add(frame.data)
+
+    if op == Binary:
+      return cast[seq[byte]](buf)
+    elif op == Text:
+      raise newException(WebSocketPacketTypeError, "Expected binary packet, received text: " & buf)
 
 proc handleEvent(self: BotInstance, msgType: string, payload: JsonNode) {.async.} =
+  if not self.loggedSync and msgType in ["player-stats", "motd", "instance-enter", "authenticated", "coins", "hunt-portal-entered", "experience-gain"]:
+    self.loggedSync = true
+    echo "[", self.config.id, "] ✅ Autenticado e sincronizado com o servidor (evento: ", msgType, ")"
+
   case msgType
   of "pong":
     discard
@@ -194,7 +295,7 @@ proc handleEvent(self: BotInstance, msgType: string, payload: JsonNode) {.async.
 proc readerLoop(self: BotInstance) {.async.} =
   try:
     while self.connected and self.ws != nil:
-      let bin = await self.ws.receiveBinaryPacket()
+      let bin = await recvWsBinary(self.ws)
       if bin.len == 0: continue
       let events = decodeFrame(bin)
       for (msgType, payload) in events:
@@ -208,6 +309,7 @@ proc pingerLoop(self: BotInstance) {.async.} =
   while self.connected and self.running:
     await sleepAsync(5000)
     if not self.connected: break
+    if not self.loggedSync: continue
     let t = getTime().toUnix() * 1000
     discard await self.sendAction("ping", %*{"t": t})
 
@@ -274,6 +376,10 @@ proc runLoop*(self: BotInstance) {.async.} =
       let ok = await self.connectOnce()
       if not ok:
         continue
+
+    if not self.loggedSync:
+      await sleepAsync(500)
+      continue
 
     # Ações do loop
     try:

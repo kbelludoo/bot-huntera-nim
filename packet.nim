@@ -82,7 +82,19 @@ proc encodePacket*(msgType: string, payload: JsonNode, explicitSeed: uint32 = 0)
 
   result = outBuf
 
-proc decodeSingle(content: seq[byte], flags: byte): (string, JsonNode) =
+const
+  NeededIncomingEvents = [
+    "pong", "error", "auth-error", "disconnect", "kick", "rate-limit",
+    "authenticated", "player-stats", "party-invited", "party-invite-confirm",
+    "hunt-team-invited", "hunt-leader-entered", "experience-gain",
+    "hunt-analyzer-update", "bestiary-progress", "coins", "instance-enter",
+    "hunt-portal-entered", "daily-reward-offer"
+  ]
+
+proc decodeSinglePayload(content: seq[byte], flags: byte): (string, JsonNode) =
+  if (flags and not CompressFlag) != 0:
+    return ("", newJNull())
+
   var rawStr = newString(content.len)
   for i in 0 ..< content.len:
     rawStr[i] = chr(content[i])
@@ -92,6 +104,25 @@ proc decodeSingle(content: seq[byte], flags: byte): (string, JsonNode) =
       rawStr = uncompress(rawStr, dataFormat = dfDeflate)
     except CatchableError:
       return ("", newJNull())
+
+  # Fast pre-filter: extrai [<code:int>,...] sem alocar JsonNode para eventos enormes nao usados
+  if rawStr.len >= 3 and rawStr[0] == '[':
+    var i = 1
+    while i < rawStr.len and rawStr[i] in {' ', '\t'}:
+      inc i
+    let numStart = i
+    while i < rawStr.len and rawStr[i] in {'0'..'9'}:
+      inc i
+    if i > numStart and i < rawStr.len and rawStr[i] == ',':
+      try:
+        let code = parseInt(rawStr[numStart ..< i])
+        let name = incomingName(code)
+        if name == "motd":
+          return (name, newJNull())
+        if name notin NeededIncomingEvents:
+          return ("", newJNull())
+      except CatchableError:
+        discard
 
   try:
     let node = parseJson(rawStr)
@@ -103,6 +134,19 @@ proc decodeSingle(content: seq[byte], flags: byte): (string, JsonNode) =
   except CatchableError:
     discard
   return ("", newJNull())
+
+proc decodeSingleEncrypted(raw: seq[byte]): (string, JsonNode) =
+  if raw.len < 5: return ("", newJNull())
+  let b0 = uint32(raw[0])
+  let b1 = uint32(raw[1]) shl 8
+  let b2 = uint32(raw[2]) shl 16
+  let b3 = uint32(raw[3]) shl 24
+  let seed = b0 or b1 or b2 or b3
+
+  var body = raw[4..^1]
+  xorCipher(body, seed)
+  if body.len == 0: return ("", newJNull())
+  return decodeSinglePayload(body[1..^1], body[0])
 
 proc decodeFrame*(raw: seq[byte]): seq[(string, JsonNode)] =
   if raw.len < 5: return @[]
@@ -121,12 +165,15 @@ proc decodeFrame*(raw: seq[byte]): seq[(string, JsonNode)] =
   let content = body[1..^1]
 
   if (flags and BatchFlag) == 0:
-    let (name, payload) = decodeSingle(content, flags)
+    let (name, payload) = decodeSinglePayload(content, flags)
     if name.len > 0:
       return @[(name, payload)]
     return @[]
 
-  # Batch frames
+  if flags != BatchFlag:
+    return @[]
+
+  # Batch frames: cada item no batch e um sub-frame criptografado completo (seed + flags + payload)
   var offset = 0
   var events: seq[(string, JsonNode)] = @[]
   while offset + 4 <= content.len:
@@ -137,8 +184,8 @@ proc decodeFrame*(raw: seq[byte]): seq[(string, JsonNode)] =
     let length = l0 or l1 or l2 or l3
     offset += 4
     if length <= 0 or offset + length > content.len: break
-    let subContent = content[offset ..< offset + length]
-    let (name, payload) = decodeSingle(subContent, flags)
+    let subFrame = content[offset ..< offset + length]
+    let (name, payload) = decodeSingleEncrypted(subFrame)
     if name.len > 0:
       events.add((name, payload))
     offset += length
