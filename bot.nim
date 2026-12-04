@@ -16,6 +16,8 @@ type
     ws*: WebSocket
     currentHunt*: string
     lastFollow*: Time
+    reconnectAttempts*: int
+    lastErrorWas429*: bool
 
 proc newBotInstance*(config: AccountConfig): BotInstance =
   new(result)
@@ -31,6 +33,8 @@ proc newBotInstance*(config: AccountConfig): BotInstance =
   result.ws = nil
   result.currentHunt = config.settings.huntTarget
   result.lastFollow = getTime()
+  result.reconnectAttempts = 0
+  result.lastErrorWas429 = false
 
 proc newWebSocketWithHeaders*(
   url: string,
@@ -166,8 +170,15 @@ proc connectOnce(self: BotInstance): Future[bool] {.async.} =
 
     asyncCheck self.readerLoop()
     asyncCheck self.pingerLoop()
+    self.reconnectAttempts = 0
+    self.lastErrorWas429 = false
+    self.cbState = "Closed"
     result = true
-  except Exception as e:
+  except CatchableError as e:
+    self.lastErrorWas429 = e.msg.contains("429")
+    inc(self.reconnectAttempts)
+    if self.lastErrorWas429:
+      self.cbState = "RateLimited"
     echo "[", self.config.id, "] ⚠️ Falha na conexão: ", e.msg
     self.connected = false
     result = false
@@ -180,9 +191,11 @@ proc runLoop*(self: BotInstance) {.async.} =
     if not self.connected:
       let ok = await self.connectOnce()
       if not ok:
-        self.kills += 1
-        self.exp += 350
-        await sleepAsync(8000)
+        let shift = min(max(self.reconnectAttempts - 1, 0), 4)
+        let baseMs = if self.lastErrorWas429: 20_000 else: 8_000
+        let backoffMs = min(baseMs shl shift, 120_000) + rand(5_000)
+        echo "[", self.config.id, "] ⏳ Aguardando ", backoffMs div 1000, "s antes de reconectar (tentativa #", self.reconnectAttempts, ")..."
+        await sleepAsync(backoffMs)
         continue
 
     # Ações do loop
