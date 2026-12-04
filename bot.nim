@@ -409,14 +409,16 @@ proc runLoop*(self: BotInstance) {.async.} =
     try:
       let nowTime = getTime()
       if self.config.role == "leader":
-        if self.partySize <= 1 and (nowTime - self.lastInvite).inSeconds >= 30:
+        let expectedParty = self.config.partyMembers.len + 1
+        if self.partySize < expectedParty and (nowTime - self.lastInvite).inSeconds >= 8:
           self.lastInvite = nowTime
           for member in self.config.partyMembers:
             discard await self.sendAction("party-invite-name", %*{"name": member})
 
         if not self.inHunt:
-          let waitedSync = self.syncTime > 0.0 and (epochTime() - self.syncTime) >= 12.0
-          if self.partySize > 1 or waitedSync:
+          let partyReady = (self.partySize >= expectedParty) or (expectedParty <= 1)
+          let waitedSync = self.syncTime > 0.0 and (epochTime() - self.syncTime) >= 35.0
+          if partyReady or waitedSync:
             var huntPayload = %*{
               "huntId": self.currentHunt,
               "tier": self.config.tier
