@@ -58,8 +58,9 @@ proc main() {.async.} =
     echo "⚠️ Nenhuma conta com 'enabled: true' encontrada em accounts.json."
 
   var bots: seq[BotInstance] = @[]
-  for cfg in activeConfigs:
+  for i, cfg in activeConfigs:
     let b = newBotInstance(cfg)
+    b.startDelayMs = i * 6000
     bots.add(b)
     asyncCheck b.runLoop()
 

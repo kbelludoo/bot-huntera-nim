@@ -66,6 +66,8 @@ proc parseAccountConfig*(node: JsonNode): AccountConfig =
   if node.hasKey("characterName"): result.credentials.characterName = node["characterName"].getStr()
   if node.hasKey("origin"): result.credentials.origin = node["origin"].getStr("https://huntera.com.br")
   if node.hasKey("huntId"): result.settings.huntTarget = node["huntId"].getStr()
+  if node.hasKey("bindIp"): result.settings.bindIp = node["bindIp"].getStr()
+  elif node.hasKey("bind_ip"): result.settings.bindIp = node["bind_ip"].getStr()
 
   # Structured credentials if present
   if node.hasKey("credentials"):
@@ -86,6 +88,8 @@ proc parseAccountConfig*(node: JsonNode): AccountConfig =
     elif s.hasKey("autoHunt"): result.settings.autoHunt = s["autoHunt"].getBool(true)
     if s.hasKey("auto_daily"): result.settings.autoDaily = s["auto_daily"].getBool(true)
     elif s.hasKey("autoDaily"): result.settings.autoDaily = s["autoDaily"].getBool(true)
+    if s.hasKey("bind_ip"): result.settings.bindIp = s["bind_ip"].getStr()
+    elif s.hasKey("bindIp"): result.settings.bindIp = s["bindIp"].getStr()
 
   if result.credentials.characterName.len == 0:
     result.credentials.characterName = result.name
