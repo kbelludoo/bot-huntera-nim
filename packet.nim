@@ -88,6 +88,8 @@ const
     "authenticated", "player-stats", "party-invited", "party-invite-confirm",
     "party-update", "hunt-team-invited", "hunt-leader-entered",
     "hunt-analyzer-session", "hunt-start-warning", "hunt-pending",
+    "hunt-report", "hunt-leave-pending", "system-message", "capacity-overflow",
+    "transfer-offer", "transfer-begin",
     "player-died", "experience-gain", "hunt-analyzer-update",
     "bestiary-progress", "coins", "instance-enter",
     "hunt-portal-entered", "daily-reward-offer"

@@ -26,6 +26,9 @@ type
     sendingWs*: bool
     partySize*: int
     syncTime*: float
+    lastProgressTime*: float
+    lastHuntStartTime*: float
+    transferring*: bool
 
 when defined(ssl):
   var sharedWsSslCtx {.threadvar.}: SslContext
@@ -54,6 +57,9 @@ proc newBotInstance*(config: AccountConfig): BotInstance =
   result.startDelayMs = 0
   result.reconnectAttempts = 0
   result.lastErrorWas429 = false
+  result.lastProgressTime = 0.0
+  result.lastHuntStartTime = 0.0
+  result.transferring = false
 
 proc newWebSocketWithHeaders*(
   url: string,
@@ -141,6 +147,8 @@ proc closeWs(self: BotInstance) =
   self.sendingWs = false
   self.partySize = 0
   self.syncTime = 0.0
+  self.lastProgressTime = 0.0
+  self.lastHuntStartTime = 0.0
   if self.ws != nil:
     try: self.ws.close()
     except CatchableError: discard
@@ -260,57 +268,108 @@ proc handleEvent(self: BotInstance, msgType: string, payload: JsonNode) {.async.
     self.loggedSync = true
     self.syncTime = epochTime()
     echo "[", self.config.id, "] ✅ Autenticado e sincronizado com o servidor (evento: ", msgType, ")"
+    discard await self.sendAction("client-ready", %*{})
 
   case msgType
   of "pong":
     discard
   of "error", "auth-error", "disconnect", "kick", "rate-limit", "authenticated", "hunt-start-warning", "hunt-pending":
     echo "[", self.config.id, "] 📡 Evento WS [", msgType, "]: ", $payload
+  of "system-message":
+    let text = payload{"text"}.getStr(payload{"template"}.getStr(""))
+    if text.len > 0:
+      echo "[", self.config.id, "] 💬 [system-message]: ", text
+  of "hunt-leave-pending":
+    if payload.kind == JObject and payload.hasKey("remainingMs") and payload["remainingMs"].kind != JNull:
+      echo "[", self.config.id, "] ⏳ [hunt-leave-pending]: ", $payload
+  of "hunt-report":
+    if payload.kind == JObject and payload.hasKey("report") and payload["report"].kind == JObject:
+      let rep = payload["report"]
+      let hId = rep{"huntId"}.getStr("")
+      let durMs = rep{"durationMs"}.getBiggestInt(0)
+      echo "[", self.config.id, "] 📋 Caçada finalizada (hunt-report: ", hId, ", ", durMs div 1000, "s). Preparando reentrada..."
+      self.inHunt = false
   of "player-died":
     echo "[", self.config.id, "] 💀 Evento WS [player-died]: ", $payload
     self.inHunt = false
-  of "party-invited", "party-invite-confirm":
-    echo "[", self.config.id, "] 🤝 Convite de party recebido. Aceitando."
-    discard await self.sendAction("party-respond", %*{"accept": true})
-    discard await self.sendAction("party-follow-leader", %*{})
+  of "party-invited":
+    let fromName = payload{"fromName"}.getStr("")
+    echo "[", self.config.id, "] 🤝 Convite de party recebido de ", fromName, ". Aceitando com followLeader..."
+    discard await self.sendAction("party-respond", %*{"accept": true, "followLeader": true})
+    discard await self.sendAction("party-follow-leader", %*{"on": true})
+  of "party-invite-confirm":
+    let tid = payload{"targetId"}
+    let tname = payload{"targetName"}.getStr("")
+    if tid != nil and tid.kind != JNull:
+      echo "[", self.config.id, "] 🤝 Confirmando convite de party (force=true) para ", tname
+      discard await self.sendAction("party-invite", %*{"targetId": tid, "force": true})
   of "party-update":
     if payload.kind == JObject and payload.hasKey("members") and payload["members"].kind == JArray:
       let sz = payload["members"].len
       if sz != self.partySize:
         self.partySize = sz
-        echo "[", self.config.id, "] 👥 Party atualizada: ", sz, " membros"
+        var names: seq[string] = @[]
+        for m in payload["members"]:
+          let mn = m{"name"}.getStr("")
+          if mn.len > 0: names.add(mn)
+        echo "[", self.config.id, "] 👥 Party atualizada: ", sz, " membros (", names.join(", "), ")"
+      if self.config.role == "follower" and sz > 1:
+        discard await self.sendAction("party-follow-leader", %*{"on": true})
+  of "transfer-offer":
+    let fromName = payload{"fromName"}.getStr("")
+    if fromName.len > 0:
+      echo "[", self.config.id, "] ✈️ Oferta de transferência de shard recebida de ", fromName, ". Aceitando..."
+      discard await self.sendAction("transfer-respond", %*{"fromName": fromName, "accept": true})
+  of "transfer-begin":
+    echo "[", self.config.id, "] ✈️ Transferência de shard iniciada (transfer-begin). Reconectando no shard do líder..."
+    self.transferring = true
+    self.reconnectAttempts = 0
   of "hunt-team-invited":
     echo "[", self.config.id, "] 🏹 Convite hunt-team recebido. Aceitando..."
     discard await self.sendAction("hunt-team-respond", %*{"accept": true})
-    discard await self.sendAction("party-follow-leader", %*{})
+    discard await self.sendAction("party-follow-leader", %*{"on": true})
     self.inHunt = true
+    self.lastProgressTime = epochTime()
   of "hunt-leader-entered":
     echo "[", self.config.id, "] 🏹 Líder entrou na caçada! Aceitando via hunt-leader-respond..."
     discard await self.sendAction("hunt-leader-respond", %*{"accept": true})
-    discard await self.sendAction("party-follow-leader", %*{})
+    discard await self.sendAction("party-follow-leader", %*{"on": true})
     self.inHunt = true
+    self.lastProgressTime = epochTime()
   of "experience-gain":
     let gain = payload{"value"}.getBiggestInt(0)
     if gain > 0:
       self.exp += gain
       self.kills += 1
+      self.lastProgressTime = epochTime()
   of "hunt-analyzer-update":
     let k = payload{"kills"}.getBiggestInt(0)
     let e = payload{"experience"}.getBiggestInt(0)
     let g = payload{"lootValue"}.getBiggestInt(0)
+    if k > self.kills or e > self.exp:
+      self.lastProgressTime = epochTime()
     if k > self.kills: self.kills = k
     if e > self.exp: self.exp = e
     if g > self.gold: self.gold = g
     self.inHunt = true
   of "bestiary-progress":
     self.kills += 1
+    self.lastProgressTime = epochTime()
   of "coins":
     if payload.hasKey("gold"): self.gold = payload["gold"].getBiggestInt(self.gold)
     elif payload.hasKey("coins"): self.gold = payload["coins"].getBiggestInt(self.gold)
   of "instance-enter":
-    discard
+    let sc = payload{"scenarioId"}.getStr("")
+    if sc in ["main-city", "sandbox", "training-ground"]:
+      if self.inHunt:
+        echo "[", self.config.id, "] 🏙️ Retornou para ", sc, " — liberando para nova caçada."
+      self.inHunt = false
+    elif sc.len > 0:
+      self.inHunt = true
+      self.lastProgressTime = epochTime()
   of "hunt-portal-entered", "hunt-analyzer-session":
     self.inHunt = true
+    self.lastProgressTime = epochTime()
   of "daily-reward-offer":
     discard await self.sendAction("claim-daily-reward", %*{})
   else:
@@ -382,20 +441,26 @@ proc runLoop*(self: BotInstance) {.async.} =
 
   while self.running:
     if not self.connected:
-      if self.lastConnectTime > 0.0:
-        let sessionDur = epochTime() - self.lastConnectTime
-        if sessionDur >= 15.0:
-          self.reconnectAttempts = 0
-        else:
-          inc(self.reconnectAttempts)
+      if self.transferring:
+        self.transferring = false
+        self.reconnectAttempts = 0
         self.lastConnectTime = 0.0
+        await sleepAsync(2000)
+      else:
+        if self.lastConnectTime > 0.0:
+          let sessionDur = epochTime() - self.lastConnectTime
+          if sessionDur >= 15.0:
+            self.reconnectAttempts = 0
+          else:
+            inc(self.reconnectAttempts)
+          self.lastConnectTime = 0.0
 
-      if self.reconnectAttempts > 0:
-        let shift = min(max(self.reconnectAttempts - 1, 0), 4)
-        let baseMs = if self.lastErrorWas429: 25_000 else: 10_000
-        let backoffMs = min(baseMs shl shift, 120_000) + rand(5_000)
-        echo "[", self.config.id, "] ⏳ Aguardando ", backoffMs div 1000, "s antes de reconectar (tentativa #", self.reconnectAttempts, ")..."
-        await sleepAsync(backoffMs)
+        if self.reconnectAttempts > 0:
+          let shift = min(max(self.reconnectAttempts - 1, 0), 4)
+          let baseMs = if self.lastErrorWas429: 25_000 else: 10_000
+          let backoffMs = min(baseMs shl shift, 120_000) + rand(5_000)
+          echo "[", self.config.id, "] ⏳ Aguardando ", backoffMs div 1000, "s antes de reconectar (tentativa #", self.reconnectAttempts, ")..."
+          await sleepAsync(backoffMs)
 
       let ok = await self.connectOnce()
       if not ok:
@@ -408,30 +473,39 @@ proc runLoop*(self: BotInstance) {.async.} =
     # Ações do loop
     try:
       let nowTime = getTime()
-      if self.config.role == "leader":
-        let expectedParty = self.config.partyMembers.len + 1
-        if self.partySize < expectedParty and (nowTime - self.lastInvite).inSeconds >= 8:
-          self.lastInvite = nowTime
-          for member in self.config.partyMembers:
-            discard await self.sendAction("party-invite-name", %*{"name": member})
+      if self.config.role == "leader" or self.config.role == "solo":
+        let nowSec = epochTime()
+        if self.config.role == "leader":
+          let expectedParty = self.config.partyMembers.len + 1
+          if self.partySize < expectedParty and (nowTime - self.lastInvite).inSeconds >= 15:
+            self.lastInvite = nowTime
+            for member in self.config.partyMembers:
+              discard await self.sendAction("party-invite-name", %*{"name": member})
 
-        if not self.inHunt:
+        if self.inHunt and self.lastProgressTime > 0.0 and (nowSec - self.lastProgressTime) >= 180.0:
+          echo "[", self.config.id, "] ⚠️ Sem kills/exp há 180s em caçada — forçando reentrada em ", self.currentHunt
+          self.inHunt = false
+
+        if not self.inHunt and (self.lastHuntStartTime == 0.0 or (nowSec - self.lastHuntStartTime) >= 15.0):
+          let expectedParty = if self.config.role == "leader": self.config.partyMembers.len + 1 else: 1
           let partyReady = (self.partySize >= expectedParty) or (expectedParty <= 1)
-          let waitedSync = self.syncTime > 0.0 and (epochTime() - self.syncTime) >= 35.0
+          let waitedSync = self.syncTime > 0.0 and (nowSec - self.syncTime) >= 35.0
           if partyReady or waitedSync:
             var huntPayload = %*{
               "huntId": self.currentHunt,
               "tier": self.config.tier
             }
-            if self.partySize > 1:
+            if self.config.role == "leader" and self.partySize > 1:
               huntPayload["withTeam"] = %true
             discard await self.sendAction("start-hunt", huntPayload)
             self.inHunt = true
+            self.lastProgressTime = nowSec
+            self.lastHuntStartTime = nowSec
             echo "[", self.config.id, "] 🗡️ Caçada iniciada em [", self.currentHunt, "] (partySize=", self.partySize, ")"
       elif self.config.role == "follower":
         if (nowTime - self.lastFollow).inSeconds >= 10:
           self.lastFollow = nowTime
-          discard await self.sendAction("party-follow-leader", %*{})
+          discard await self.sendAction("party-follow-leader", %*{"on": true})
 
       if self.config.settings.autoDaily and (nowTime - self.lastDaily).inSeconds >= 1800:
         self.lastDaily = nowTime
