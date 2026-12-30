@@ -39,3 +39,7 @@ Este programa tem uma mini IA dentro dele (`mini_ia.nim`), especialista somente 
 `ts=<epoch> entradas=<csv> ajuste=<saida> resultado=bom|ruim pesos=<hex ternário>`.
 Ao abrir, a mini IA relê o log e retoma os pesos da última linha
 válida, sem perder o que coletou; apagar o arquivo zera o aprendizado.
+Aprendizado ligado no loop: o sinal e o resultado real da reconexao
+apos o backoff (`connectOnce` conectou = bom, falhou = ruim), com
+falhas seguidas, latencia do login, sessoes estaveis e tamanho da
+party alimentando as entradas.
