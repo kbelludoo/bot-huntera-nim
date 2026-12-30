@@ -1,6 +1,7 @@
 import std/[asyncdispatch, asyncnet, base64, json, net, random, times, strutils, uri]
 import ws
 import types, packet, api
+import mini_ia
 
 type
   BotInstance* = ref object
@@ -457,7 +458,10 @@ proc runLoop*(self: BotInstance) {.async.} =
 
         if self.reconnectAttempts > 0:
           let shift = min(max(self.reconnectAttempts - 1, 0), 4)
-          let baseMs = if self.lastErrorWas429: 25_000 else: 10_000
+          # Mini IA deste programa ajusta a base do backoff pelas falhas seguidas.
+          let baseIa = novaMiniIaHuntera().baseBackoffReconexaoMs(
+            MedidasHuntera(falhasSeguidas: self.reconnectAttempts.float))
+          let baseMs = if self.lastErrorWas429: max(25_000, baseIa) else: baseIa
           let backoffMs = min(baseMs shl shift, 120_000) + rand(5_000)
           echo "[", self.config.id, "] ⏳ Aguardando ", backoffMs div 1000, "s antes de reconectar (tentativa #", self.reconnectAttempts, ")..."
           await sleepAsync(backoffMs)
