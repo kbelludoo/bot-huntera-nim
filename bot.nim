@@ -1,4 +1,4 @@
-import std/[asyncdispatch, asyncnet, base64, json, net, random, times, strutils, uri]
+import std/[asyncdispatch, asyncnet, base64, json, monotimes, net, random, times, strutils, uri]
 import ws
 import types, packet, api
 import mini_ia
@@ -440,6 +440,15 @@ proc runLoop*(self: BotInstance) {.async.} =
   let ipLabel = if self.config.settings.bindIp.len > 0: self.config.settings.bindIp else: "default"
   echo "🚀 Bot [", self.config.name, "] (Huntera Idle) iniciado (role=", self.config.role, ", bindIp=", ipLabel, ")"
 
+  # Mini IA deste programa ajusta a base do backoff (teto de 120s
+  # continua) e aprende com o resultado real da reconexao apos o
+  # backoff: bom quando connectOnce conecta, ruim quando falha.
+  # Medidas reais: falhas seguidas, latencia do login, sessoes
+  # estaveis (>=15s, mesmo limiar que zera as tentativas) e party.
+  var cicloIa = novoCicloAprendizadoHuntera()
+  var sessoesEstaveis = 0
+  var latenciaLoginMs = 0.0
+
   while self.running:
     if not self.connected:
       if self.transferring:
@@ -452,21 +461,30 @@ proc runLoop*(self: BotInstance) {.async.} =
           let sessionDur = epochTime() - self.lastConnectTime
           if sessionDur >= 15.0:
             self.reconnectAttempts = 0
+            sessoesEstaveis = min(3, sessoesEstaveis + 1)
           else:
             inc(self.reconnectAttempts)
           self.lastConnectTime = 0.0
 
         if self.reconnectAttempts > 0:
           let shift = min(max(self.reconnectAttempts - 1, 0), 4)
-          # Mini IA deste programa ajusta a base do backoff pelas falhas seguidas.
-          let baseIa = novaMiniIaHuntera().baseBackoffReconexaoMs(
-            MedidasHuntera(falhasSeguidas: self.reconnectAttempts.float))
+          let medidas = MedidasHuntera(
+            falhasSeguidas: self.reconnectAttempts.float,
+            latenciaLoginMs: latenciaLoginMs,
+            sessoesEstaveis: sessoesEstaveis.float,
+            membrosParty: self.partySize.float)
+          let baseIa = cicloIa.ajusteDoCiclo(medidas)
           let baseMs = if self.lastErrorWas429: max(25_000, baseIa) else: baseIa
           let backoffMs = min(baseMs shl shift, 120_000) + rand(5_000)
           echo "[", self.config.id, "] ⏳ Aguardando ", backoffMs div 1000, "s antes de reconectar (tentativa #", self.reconnectAttempts, ")..."
           await sleepAsync(backoffMs)
 
+      let inicioLogin = getMonoTime()
       let ok = await self.connectOnce()
+      latenciaLoginMs = (getMonoTime() - inicioLogin).inMilliseconds.float
+      # Fecha o aprendizado do backoff com o sinal real da
+      # reconexao (sem backoff anterior, nao aprende nada).
+      cicloIa.fecharCiclo(ok)
       if not ok:
         continue
 

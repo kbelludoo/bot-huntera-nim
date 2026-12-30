@@ -61,3 +61,39 @@ suite "log persistente mini IA bot-huntera-nim":
     writeFile(caminho, "lixo sem pesos\npesos=zz\npesos=\n")
     check novaMiniIaHuntera(caminho).pesos == novaMiniIaHuntera("").pesos
     removeFile(caminho)
+
+suite "aprendizado ligado no loop bot-huntera-nim":
+  test "ciclo do loop grava bom/ruim no log e retoma pesos":
+    # Mesmo caminho do runLoop na reconexao: ajusteDoCiclo com
+    # medidas reais, fecharCiclo com o sinal real do connectOnce.
+    let caminho = getTempDir() / "mini_ia_loop_teste_bot-huntera-nim.log"
+    removeFile(caminho)
+    var ciclo = novoCicloAprendizadoHuntera(caminho)
+    let medidas = MedidasHuntera(falhasSeguidas: 1.0,
+      latenciaLoginMs: 750.0, sessoesEstaveis: 2.0, membrosParty: 2.0)
+    let ajuste = ciclo.ajusteDoCiclo(medidas)
+    check ajuste >= AjusteMinimo and ajuste <= AjusteMaximo
+    ciclo.fecharCiclo(true)   # reconectou apos o backoff
+    ciclo.fecharCiclo(true)   # sem ciclo aguardando: nao grava de novo
+    discard ciclo.ajusteDoCiclo(medidas)
+    ciclo.fecharCiclo(false)  # reconexao falhou
+    let linhas = readFile(caminho).splitLines()
+    var gravadas = 0
+    for l in linhas:
+      if l.len > 0: inc gravadas
+    check gravadas == 2
+    check "resultado=bom" in linhas[0]
+    check "resultado=ruim" in linhas[1]
+    check "entradas=0.250,0.250,0.667,0.500" in linhas[0]
+    var retomada = novaMiniIaHuntera(caminho)
+    check retomada.pesos == ciclo.ia.pesos
+    echo "  loop: ajuste=", ajuste, " linhas=", gravadas,
+         " pesos=", ciclo.ia.pesos
+    removeFile(caminho)
+
+  test "falha de escrita do log nao derruba o ciclo":
+    var ciclo = novoCicloAprendizadoHuntera(
+      getTempDir() / "mini_ia_sem_dir_xyz" / "mini_ia.log")
+    discard ciclo.ajusteDoCiclo(MedidasHuntera(sessoesEstaveis: 1.0))
+    ciclo.fecharCiclo(true)  # nao pode levantar excecao
+    check not ciclo.aguardando
