@@ -1,23 +1,50 @@
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>⚡ bot-huntera-nim // Nim 2.2 Nativo</title>
-    <style>
-        body { background: #070b14; color: #f8fafc; font-family: -apple-system, monospace; padding: 30px; text-align: center; }
-        .card { background: #0f172a; border: 1px solid #1e293b; border-radius: 12px; padding: 30px; max-width: 700px; margin: 40px auto; }
-        h1 { color: #38bdf8; font-size: 2rem; }
-        p { color: #94a3b8; font-size: 1.1rem; line-height: 1.6; }
-        .tag { background: rgba(34, 197, 94, 0.15); color: #4ade80; padding: 4px 12px; border-radius: 999px; font-weight: bold; border: 1px solid rgba(74, 222, 128, 0.3); }
-    </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>bot-huntera-nim — simulador de progresso</title>
+<meta name="description" content="Bot em Nim nativo para Huntera Idle (memória ORC, telemetria própria). Aqui você simula o progresso offline com os seus números, sem tocar na conta.">
+<style>*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,'Segoe UI',sans-serif;background:#0f1419;color:#e6edf3;line-height:1.55}
+main{max-width:760px;margin:0 auto;padding:20px 16px 48px}
+h1{font-size:1.55rem;line-height:1.25;margin:.4em 0}h2{font-size:1.15rem;margin-top:1.6em}
+a{color:#58a6ff}.selo{display:inline-block;background:#1c2b1a;color:#7ee787;border:1px solid #2ea043;border-radius:999px;padding:2px 10px;font-size:.8rem}
+.cartao{background:#161c24;border:1px solid #2a3441;border-radius:12px;padding:16px;margin:16px 0}
+label{display:block;margin:12px 0 4px;font-weight:600}
+input,textarea,select{width:100%;padding:10px;border-radius:8px;border:1px solid #2a3441;background:#0f1419;color:#e6edf3;font-size:1rem}
+textarea{font-family:ui-monospace,monospace;font-size:.9rem}
+button{margin-top:16px;width:100%;padding:12px;border:0;border-radius:8px;background:#2ea043;color:#fff;font-size:1.05rem;font-weight:700;cursor:pointer}
+pre{overflow-x:auto;background:#0a0e13;border:1px solid #2a3441;border-radius:8px;padding:12px;font-size:.85rem;white-space:pre-wrap;word-break:break-word}
+.linha{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px solid #232c38}
+.linha strong{text-align:right}.ok{color:#7ee787;font-weight:700}.erro{color:#ff7b72;font-weight:700}
+.nota{color:#9fb0c1;font-size:.9rem}.caixa{display:flex;gap:10px;align-items:flex-start;font-weight:400}
+.caixa input{width:auto;margin-top:5px}fieldset{border:1px solid #2a3441;border-radius:8px}
+footer{color:#9fb0c1;font-size:.88rem;border-top:1px solid #232c38;margin-top:32px;padding-top:14px}
+</style>
 </head>
 <body>
-    <div class="card">
-        <h1>⚡ bot-huntera-nim</h1>
-        <p><span class="tag">NIM 2.2 ZERO-GC ORC</span></p>
-        <p>Projeto nativo de alta performance parte do ecossistema de bots e infraestrutura em Nim.</p>
-        <p><a href="https://github.com/kbelludoo/bot-huntera-nim" style="color:#38bdf8; font-weight:bold; text-decoration:none;">Ver Repositório no GitHub →</a></p>
-    </div>
+<main>
+<span class="selo">Nim 2.4.4 · ferramenta offline no navegador</span>
+<h1>bot-huntera-nim — simulador de progresso</h1>
+<p>Bot em Nim nativo para Huntera Idle (memória ORC, telemetria própria). Aqui você simula o progresso offline com os seus números, sem tocar na conta.</p>
+<section class="cartao">
+<h2>Simulador de upgrade e ganho offline (Huntera Idle)</h2>
+<p class="nota">Use agora: preencha e toque no botão. Tudo calcula no seu
+aparelho, sem login, sem enviar dado e sem prometer rodar servidor.</p>
+<div id="ferramenta"></div>
+<noscript><p>Esta ferramenta precisa de JavaScript ligado no navegador.</p></noscript>
+</section>
+<section class="cartao">
+<h2>Usar o programa de verdade</h2>
+<pre>git clone https://github.com/kbelludoo/bot-huntera-nim</pre>
+<p>Repositório: <a href="https://github.com/kbelludoo/bot-huntera-nim">github.com/kbelludoo/bot-huntera-nim</a></p>
+</section>
+<footer>Feito em Nim puro compilado para JavaScript
+(<a href="fonte/app.nim">fonte app.nim</a>). Ferramenta offline de
+demonstração/cálculo: não roda bot, não loga em conta, não guarda token
+e não controla servidor. Nim 2.4.4.</footer>
+</main>
+<script id="config" type="application/json">{"repo":"bot-huntera-nim","branch":"master","titulo":"bot-huntera-nim — simulador de progresso","desc":"Bot em Nim nativo para Huntera Idle (memória ORC, telemetria própria). Aqui você simula o progresso offline com os seus números, sem tocar na conta.","ferramenta":"Simulador de upgrade e ganho offline (Huntera Idle)","tipo":"idle","instalar":"git clone https://github.com/kbelludoo/bot-huntera-nim","utilidade":"Simula tempo até o upgrade e ganho offline de Huntera Idle","campos":[{"id":"producao","rotulo":"Produção atual (por hora)","valor":"1200"},{"id":"saldo","rotulo":"Saldo atual","valor":"5000"},{"id":"custo","rotulo":"Custo do próximo upgrade","valor":"50000"},{"id":"multiplicador","rotulo":"Multiplicador do upgrade (×)","valor":"2"},{"id":"horas","rotulo":"Horas offline","valor":"8"}]}</script>
+<script src="app.js"></script>
 </body>
 </html>
